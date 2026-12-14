@@ -28,6 +28,7 @@
 ## Table of contents
 
 - [Overview](#overview)
+- [Use cases](#use-cases)
 - [Screenshots](#screenshots)
 - [What Insyte does](#what-insyte-does)
   - [Collection modes](#collection-modes)
@@ -56,12 +57,15 @@
 - [API reference](#api-reference)
 - [Data model](#data-model)
 - [Security model](#security-model)
+- [Privacy policy](#privacy-policy)
 - [Testing and quality](#testing-and-quality)
 - [Operations](#operations)
 - [Troubleshooting](#troubleshooting)
 - [Project structure](#project-structure)
 - [Known limitations](#known-limitations)
 - [Contributing](#contributing)
+- [Credits](#credits)
+- [Disclaimer and acceptable use](#disclaimer-and-acceptable-use)
 - [License](#license)
 
 ---
@@ -101,6 +105,29 @@ own provider API keys — encrypted at rest — under **Settings → Credentials
   migrations run automatically.
 - **No telemetry, no phone-home.** The only outbound traffic is the intelligence
   collection you explicitly request.
+
+---
+
+## Use cases
+
+- **Attack-surface review before a pentest.** Map subdomains, certificates,
+  exposed services, technologies and indexed content for a target you are
+  authorised to test, so the active phase starts from evidence instead of
+  guesswork.
+- **Bug bounty reconnaissance.** Build a deduplicated asset inventory with
+  provenance and confidence scores, spot typosquats and subdomain-takeover
+  risk, and find forgotten staging hosts, old JavaScript and exposed documents.
+- **Continuous exposure monitoring.** Schedule recurring scans of your own
+  domains and use the Changes view to see what appeared, disappeared or
+  changed between runs.
+- **CVE exposure triage.** Correlate detected technology versions against NVD
+  version ranges, EPSS scores and the CISA KEV catalogue to prioritise
+  patching.
+- **Client reporting.** Generate a 24-section PDF, Markdown or JSON report per
+  scan, including exactly which modules ran, skipped or failed, and why.
+- **Security education and labs.** A readable, modular codebase for learning how
+  passive reconnaissance, correlation, confidence scoring and SSRF-safe
+  fetching fit together.
 
 ---
 
@@ -927,6 +954,36 @@ with the laws and terms that apply to your targets.
 
 ---
 
+## Privacy policy
+
+Insyte is self-hosted software. This policy describes what the software does
+with data; the operator of any given instance is responsible for that instance.
+
+- **Your data stays on your instance.** Accounts, projects, scans, findings,
+  schedules and reports are stored in your own PostgreSQL database and report
+  volume. Insyte has no built-in analytics, tracking or telemetry, and it does
+  not phone home to the authors.
+- **Account data.** Your email address and a scrypt password hash. Passwords
+  are never stored or logged in plain text.
+- **Provider API keys** you save in the app are encrypted at rest, are only
+  used to run your own scans, and are never returned to the browser in full.
+- **Detected secrets** found in target JavaScript are never stored in full:
+  only a masked preview and a SHA-256 digest are persisted.
+- **Third-party lookups.** Running a scan sends the target identifier (domain
+  or IP) to the public data providers that scan uses, for example Certificate
+  Transparency logs, passive DNS services, archives and CVE databases. Each
+  provider's own privacy policy and terms apply to those requests. If that
+  matters for a target, review the provider list first, or disable the
+  providers you do not want queried.
+- **Retention.** Generated reports are kept on disk for
+  `REPORT_RETENTION_DAYS` and can be deleted at any time by the instance
+  operator. Deleting a scan removes its results from the database.
+- **No sale or sharing.** The software contains no advertising, no third-party
+  trackers and no data-sharing integrations beyond the scan providers
+  described above.
+
+---
+
 ## Testing and quality
 
 ### Backend
@@ -1139,11 +1196,75 @@ please do not open a public issue.
 
 ---
 
+## Credits
+
+Insyte was designed and built by **Team R0T-PSYC**:
+
+- **Ishant Gupta** — project lead; reconnaissance engine, intelligence modules,
+  correlation and scoring, security model.
+- **Devansh Joshi** — frontend, reporting, deployment and demo.
+
+Department of Computer Science and Engineering (CSITCS), IPS Academy, Indore.
+Project guide: **Mr. Sharad Jain**.
+
+Insyte builds on public data and open-source work from the security community,
+including Certificate Transparency logs, the Wayback Machine, Common Crawl,
+URLScan, the National Vulnerability Database, FIRST EPSS, CISA KEV, and the
+many passive-DNS, threat-intel and OSINT providers listed above. All trademarks
+and data remain the property of their respective owners. Insyte is not
+affiliated with or endorsed by any of them.
+
+---
+
+## Disclaimer and acceptable use
+
+**Read this before using Insyte.**
+
+- **Authorised use only.** Insyte is provided for lawful security assessment,
+  research and education. You may only scan targets that you own or that you
+  have explicit, documented permission to assess. Scanning systems without
+  authorisation may violate computer-misuse, privacy and data-protection laws
+  in your jurisdiction, and may breach the terms of service of the target and
+  of the data providers a scan queries.
+- **Passive by design, not a guarantee.** Insyte never exploits, brute-forces,
+  fuzzes, port scans, authenticates to a target, or validates discovered
+  credentials. Web Surface Collection sends only read-only GET requests to
+  already-public, already-linked URLs. Even so, any automated request can be
+  logged, rate-limited or blocked by a target, and some targets prohibit
+  automated access entirely. Checking that your use is permitted is your
+  responsibility.
+- **You are solely responsible for your use.** The authors and contributors
+  accept no responsibility or liability for how you use this software, for any
+  target you choose to scan, or for any consequence that follows, including
+  account suspension, provider bans, legal claims or damage to systems or
+  data.
+- **No warranty.** This software is provided "as is", without warranty of any
+  kind, express or implied, including fitness for a particular purpose,
+  accuracy of results, or uninterrupted operation. Findings are intelligence
+  leads derived from public data; they may be incomplete, stale or wrong, and
+  they are not confirmed vulnerabilities. Always verify findings independently
+  before acting on them or reporting them.
+- **No liability.** To the maximum extent permitted by law, in no event shall
+  the authors, contributors or copyright holders be liable for any claim,
+  damages or other liability, whether in contract, tort or otherwise, arising
+  from, out of or in connection with this software or its use.
+- **Third-party terms still apply.** Your use of provider APIs and public
+  datasets through Insyte is subject to each provider's own terms, rate limits
+  and acceptable use policies. Respect them.
+- **Operator responsibility.** If you deploy Insyte for others, you are the
+  operator of that instance and are responsible for its security, its users,
+  the data it stores and compliance with applicable law, including changing
+  all default secrets before exposing it to any network.
+
+If you do not agree with these terms, do not use this software.
+
+---
+
 ## License
 
 Released under the [MIT License](LICENSE).
 
-Copyright © 2026 Insyte contributors.
+Copyright © 2026 Ishant Gupta, Devansh Joshi and Insyte contributors.
 
 ---
 
