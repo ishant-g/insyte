@@ -67,6 +67,7 @@
 - [Credits](#credits)
 - [Disclaimer and acceptable use](#disclaimer-and-acceptable-use)
 - [License](#license)
+- [Changelog](CHANGELOG.md)
 
 ---
 
