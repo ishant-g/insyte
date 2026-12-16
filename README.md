@@ -565,7 +565,9 @@ build-time argument because Vite inlines it into the client bundle.
 
 Add keys either to `.env` (deployment-wide defaults) or per account under
 **Settings → Credentials** in the UI (encrypted per user, and taking precedence
-for that user's scans).
+for that user's scans). See the
+[provider setup guide](docs/PROVIDERS.md) for where to get each key, what
+each free tier gives you, and what each provider adds to a scan.
 
 - `VIRUSTOTAL_API_KEY`
 - `SHODAN_API_KEY`
