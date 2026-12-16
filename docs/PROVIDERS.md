@@ -282,3 +282,59 @@ the UI:
     -H "Content-Type: application/json" \
     -d '{"fields":{"api_key":"YOUR_KEY"}}'
   ```
+
+## Verifying your keys
+
+After adding a key, confirm Insyte can see it before relying on the
+extra coverage:
+
+1. **Check the provider catalogue.** `GET /api/providers` lists all 32
+   providers, and `GET /api/settings` reports the effective limits and
+   provider status for the deployment. `GET /api/credentials` shows
+   the per-provider configuration status for your account.
+2. **Run a scan and read the module list.** Every module result is
+   persisted with a `completed`, `skipped`, or `failed` status and an
+   explicit reason. If `email_osint` or `google_dorking` still skips
+   saying a key is missing, the key has not reached the worker.
+3. **Expect `partial` to be normal.** A scan ending in `partial` is
+   normal when optional credentials are absent or a provider is
+   unreachable. It is not, by itself, a sign that a key is wrong; the
+   module status list gives the exact reason per module.
+
+## Troubleshooting
+
+- **A module skipped saying a key is not configured.** Only
+  `email_osint` (Hunter.io and/or Have I Been Pwned) and
+  `google_dorking` (both Google Programmable Search values) skip this
+  way. Check that the variable name matches this guide exactly,
+  including spelling and case — for example `HUNTER_API_KEY`, not
+  `HUNTERIO_API_KEY`, and `OPENCORPORATES_API_TOKEN`, which ends in
+  `_TOKEN`, not `_KEY`. For Censys and Google Programmable Search,
+  both values of the pair must be set; one on its own is treated as
+  not configured.
+- **You edited `.env` but nothing changed.** Environment values are
+  read when the services start. Restart the stack after editing
+  `.env` (for example `docker compose up -d`) so the API and workers
+  pick up the new values. Per-account keys saved under
+  **Settings → Credentials** do not need a restart; they are read for
+  each of that user's scans.
+- **A key works for one account but not another.** Per-account keys
+  apply only to the account that saved them, and a user key overrides
+  the deployment default for that user's scans. Check whether the key
+  was saved under **Settings → Credentials** for the account running
+  the scan, or set deployment-wide in `.env` if every account should
+  share it.
+- **Stored keys stopped working after a restart.** If `SECRET_KEY`
+  changed, previously stored per-account keys are undecryptable by
+  design, and existing sessions are invalidated too. Re-enter the
+  keys under **Settings → Credentials**.
+- **A provider returns little or nothing on a free tier.** Free
+  quotas are small (for example SecurityTrails at 50 queries/month
+  and Hunter.io at 25 searches/month) and Insyte respects provider
+  budgets, so an exhausted or rate-limited provider returns fewer
+  results rather than failing the scan. Wait for the quota window to
+  reset, or check the provider's own dashboard for usage.
+- **Never debug by committing a key.** Keep real keys in `.env` or in
+  **Settings → Credentials** only. `.env` is ignored by `.gitignore`;
+  if a key is ever committed or shared, revoke it at the provider and
+  issue a new one.
