@@ -188,3 +188,97 @@ rate limit and improves coverage, but nothing is gated on them:
 | `otx` | AlienVault OTX | `OTX_API_KEY` | Anonymous access is aggressively rate-limited; a key materially improves passive DNS and URL history coverage |
 | `greynoise` | GreyNoise Community | `GREYNOISE_API_KEY` | The Community API answers unauthenticated requests at a reduced rate limit; a free key at [greynoise.io](https://greynoise.io) raises it |
 | `nvd` | NVD | `NVD_API_KEY` | The NVD API works without a key at a reduced rate (5 requests / 30s); a free key from [nvd.nist.gov](https://nvd.nist.gov/developers/request-an-api-key) raises this substantially and is recommended for anything beyond occasional use |
+
+## Public providers (no key needed)
+
+These providers are used automatically on every scan. There is nothing
+to register for and nothing to configure:
+
+| Provider ID | Name | Purpose |
+|---|---|---|
+| `crtsh` | crt.sh | Certificate Transparency |
+| `certspotter` | Cert Spotter | Certificate Transparency |
+| `hackertarget` | HackerTarget | Passive host search |
+| `rapiddns` | RapidDNS | Subdomain dataset |
+| `otx` | AlienVault OTX | Passive DNS / threat intel |
+| `wayback` | Wayback Machine | Historical URLs |
+| `commoncrawl` | Common Crawl | Historical index |
+| `urlscan` | urlscan.io | Public scan archive |
+| `rdap` | RDAP | Registration data |
+| `ripestat` | RIPEstat | Network registration |
+| `bgp_origin` | bortzmeyer.org | BGP origin |
+| `grepapp` | grep.app | Public code search |
+| `nvd` | NVD | CVE data |
+| `epss` | EPSS | Exploit prediction |
+| `kev` | CISA KEV | Known exploited vulnerabilities |
+| `greynoise` | GreyNoise Community | IP reputation |
+| `threatfox` | ThreatFox | IOC matching |
+| `urlhaus` | URLhaus | Malware URL matching |
+| `sec_edgar` | SEC EDGAR | Corporate filings |
+| `wikidata` | Wikidata | Corporate metadata |
+
+Four of these (`otx`, `urlscan`, `greynoise`, and `nvd`) also accept
+an optional key that raises their limits; see
+[Optional keys that raise limits](#optional-keys-that-raise-limits)
+above.
+
+A few notes on how the public providers behave:
+
+- Certificate Transparency coverage comes from both crt.sh and Cert
+  Spotter, so it survives one of the two services being unavailable.
+- urlscan.io is searched for existing public scans of the target only.
+  Insyte never submits the target for a new scan.
+- ThreatFox and URLhaus are matched against their public recent-IOC
+  and recent-URL exports locally, rather than queried per target.
+- SEC EDGAR and Wikidata company matches are name-only and
+  low-confidence unless otherwise corroborated.
+
+## Rate limits
+
+Free providers rate-limit, and Insyte respects provider budgets: each
+provider adapter carries its own rate limiter, so a heavily
+rate-limited provider returns fewer results rather than failing the
+scan. Practical consequences:
+
+- A scan can end `partial` simply because a provider was rate-limited
+  or unreachable. The module list on the scan explains exactly which
+  module was skipped or failed and why.
+- Small free quotas are shared by everything that uses the key. A
+  deployment-wide key in `.env` is spent by every account's scans,
+  while a per-account key is spent only by that account. If several
+  people share one deployment, per-account keys keep one user's scans
+  from exhausting another user's quota.
+- Provider responses are cached (`CACHE_TTL_PROVIDER`, default 3600
+  seconds), so re-scanning the same target within the cache window
+  does not spend the same quota again.
+- Your use of provider APIs and public datasets through Insyte is
+  subject to each provider's own terms, rate limits, and acceptable
+  use policies. Respect them.
+
+## Per-account keys in Settings
+
+Instead of (or as well as) deployment-wide keys in `.env`, each account
+can store its own provider keys under **Settings → Credentials** in
+the UI:
+
+- Keys are stored encrypted at rest with Fernet (AES-128-CBC + HMAC),
+  keyed from `SECRET_KEY`. The UI shows only a masked hint, and keys
+  are never returned to the browser in full.
+- A user key overrides the deployment's environment default for that
+  user's scans. Other accounts are unaffected.
+- Sending an empty string for a field clears the stored value, and a
+  stored key can be removed entirely from the same screen.
+- Rotating or removing `SECRET_KEY` makes previously stored ciphertext
+  undecryptable by design; re-enter the keys afterwards.
+- The same operations are available over the API:
+  `GET /api/credentials` lists per-provider configuration status,
+  `PUT /api/credentials/{provider_id}` sets fields (an empty string
+  clears a field), and `DELETE /api/credentials/{provider_id}` removes
+  stored fields. For example:
+
+  ```bash
+  curl -X PUT http://localhost:8000/api/credentials/shodan \
+    -H "Authorization: Bearer $TOKEN" \
+    -H "Content-Type: application/json" \
+    -d '{"fields":{"api_key":"YOUR_KEY"}}'
+  ```
