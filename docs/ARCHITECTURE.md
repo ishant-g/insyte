@@ -146,3 +146,132 @@ without explanation.
 Cancellation is checked between waves. When cancellation is requested,
 modules that have not run yet are marked `skipped` with the reason
 `cancelled`, and the scan closes as `cancelled` after finalisation.
+
+## Dependency-wave orchestration
+
+Modules do not run in a fixed list order. Each module declares the other
+modules it depends on, and `ModuleRegistry.execution_waves` in
+`backend/app/modules/registry.py` topologically sorts the requested set
+into waves: a wave is a set of modules whose dependencies are all
+satisfied by earlier waves, so everything inside one wave can run
+concurrently while dependent modules wait for their prerequisites.
+
+Three details of the wave builder matter in practice:
+
+- **A deselected dependency does not block the scan.** If the user turns
+  off a module that another module depends on, the dependency is treated
+  as already satisfied. The dependent module simply finds nothing for it
+  in its upstream outputs and degrades through its own skip checks
+  instead of the orchestrator refusing to run it.
+- **Ordering inside a wave is stable.** Modules carry an `order` hint,
+  and each wave is sorted by it, so progress display is deterministic
+  even though execution is concurrent.
+- **A dependency stall never drops modules silently.** If no remaining
+  module is ready, for example because of a dependency cycle, the
+  registry logs a warning and runs whatever is left in one final wave.
+
+The registry is the single source of truth for which modules exist.
+Modules are registered with lazy factories and imported only when first
+requested, so one broken optional module cannot take the whole registry
+down; it logs a load failure and the rest still run.
+
+### Running a wave
+
+The orchestrator in `backend/app/services/scan/orchestrator.py` runs one
+wave at a time in a bounded thread pool, at most six modules at once.
+Threads fit this workload because modules are I/O-bound: they block on
+HTTP round trips, DNS lookups, and provider calls, and every collaborator
+they use is synchronous.
+
+Each module's declared `timeout` is enforced by the orchestrator, not by
+the module. A module that overruns its budget is abandoned and recorded
+as `failed` with the reason, and the wave and the scan move on; its late
+output is discarded. Threads cannot be killed, so the abandoned thread
+may keep running in the background, but it cannot block scan progress.
+A module with no usable declared timeout falls back to the deployment's
+module time limit setting.
+
+Progress and results are written by the orchestrator's main thread after
+each wave. Modules never touch the database session: SQLAlchemy sessions
+are not thread-safe, and a module that could write to the database could
+also corrupt a scan. Log events from module threads go through a
+thread-safe queue that the main thread drains and persists, and
+cancellation checks use a short-lived, session-free connection.
+
+## The module contract
+
+Every intelligence module subclasses `IntelligenceModule` in
+`backend/app/modules/base.py` and declares its behaviour as class
+attributes:
+
+| Declaration | Meaning |
+|---|---|
+| `id`, `name`, `description`, `category`, `version` | Stable machine ID (also the `scan_modules.module_id` value), display name, and grouping |
+| `mode_support` | Which collection modes the module can run in; outside them it skips with a reason |
+| `input_types` | Target types it can act on (domain, IPv4, IPv6) |
+| `dependencies` | Module IDs that must run first; these become the execution waves |
+| `providers` | External providers it consults, used to show which sources feed the module |
+| `requires_api_key` | True when the module is useless without a configured credential; it then skips with a clear reason |
+| `timeout` | Time budget in seconds, enforced by the orchestrator |
+| `recommended` | Whether the module is in the default recommended set |
+| `order` | Ordering hint within a wave, for stable progress display |
+
+A subclass implements one method, `execute(ctx)`, and returns a
+`ModuleOutput`. The base class `run` wrapper owns the lifecycle around
+it: it checks the skip conditions first (wrong mode, wrong target type,
+no configured key for a key-gated module, or a prerequisite that did not
+run), times the execution, logs start and completion, and converts any
+exception into a well-formed failed output. The orchestrator therefore
+never has to reason about partial results from a module that raised.
+Cancellation is the one exception that propagates, so a cancelled scan
+stops promptly.
+
+### What a module receives
+
+`ModuleContext` is everything a module is given, and nothing more:
+
+- the scan ID, parsed target, active mode, and collection limits (page,
+  URL, JavaScript file, sitemap, subdomain, and historical URL budgets,
+  plus HTTP timeout, redirect, and concurrency limits);
+- `upstream`, the outputs of modules that already ran, keyed by module
+  ID, with accessors such as `output_of`, `data_of`, `known_hosts`,
+  `known_ips`, `known_urls`, `html_bodies`, `javascript_bodies`, and
+  `response_headers`, so dependent modules read earlier findings without
+  reaching into each other's internals;
+- `http`, the SSRF-guarded client, which is the only egress a module may
+  use;
+- a cancellation check modules call between expensive steps, and a log
+  sink whose events the UI shows verbatim.
+
+Page bodies are passed in memory between modules rather than
+round-tripped through the database, so HTML parsed by several modules is
+fetched once. A module that needs live page content can ask the context
+why the web fetch produced nothing and skip honestly instead of
+reporting a clean empty result.
+
+### What a module returns
+
+`ModuleOutput`, defined with the other record types in
+`backend/app/core/contracts.py`, is a bundle of optional collections; a
+module fills only what it knows about. It can carry observations,
+assets, relationships, findings, technologies, DNS records,
+certificates, URLs, API endpoints, JavaScript records, artifacts,
+historical events, and exposures, plus a structured `data` summary for
+the UI, per-provider status rows, errors, metrics, and a `skip_reason`.
+
+Two conventions keep results honest:
+
+- **Errors do not by themselves mean failure.** A module that reached
+  four of five providers succeeded partially, and saying so is more
+  useful than a binary verdict. The `success` flag and the error list
+  are separate for exactly this reason.
+- **Provider failures are isolated and visible.** The `gather` helper
+  queries every declared provider that answers an intent; each
+  provider's failure is captured as a status row, so the UI can say a
+  source was unavailable and the scan continued instead of dropping it
+  silently. A provider without a key reports itself unavailable the same
+  way, which is why the platform works with zero API keys.
+
+Modules also deduplicate their own observations before returning, so one
+provider reporting the same host twice collapses early. Cross-source and
+cross-module merging is deliberately left to the correlation stage.
