@@ -275,3 +275,120 @@ Two conventions keep results honest:
 Modules also deduplicate their own observations before returning, so one
 provider reporting the same host twice collapses early. Cross-source and
 cross-module merging is deliberately left to the correlation stage.
+
+## SSRF-guarded HTTP client
+
+Insyte's job is to fetch URLs that a scan target controls, which makes
+server-side request forgery the platform's single largest risk: a hostile
+target only has to reference a cloud metadata address in its homepage, or
+redirect the collector to a loopback service, and an unguarded crawler
+will reach into the infrastructure running it. The defence is one HTTP
+client that everything must use, split into a policy module and a client:
+
+- `backend/app/core/net/ssrf.py` decides what Insyte is allowed to
+  connect to.
+- `backend/app/core/net/client.py` (`SafeHttpClient`) is the only client
+  modules and providers may use, reached through `ModuleContext.http`.
+
+The policy is deny-by-default and applies at three points: before DNS,
+after DNS, and again on every redirect hop.
+
+### Before DNS: URL shape
+
+`validate_url` checks the URL itself before any name is resolved:
+
+- only `http` and `https` schemes, no embedded credentials, a host must
+  be present, and the URL is length-capped with control characters
+  refused;
+- the port must be in a small permitted set (80, 443, 8000, 8080, 8443,
+  3000, 5000), so even a public host cannot be used to reach a service
+  port such as a cache or database port through the collector;
+- hostnames that name local or infrastructure hosts are refused,
+  including `localhost`, cloud metadata names, Kubernetes service names,
+  and Insyte's own Compose service names (`postgres`, `redis`, `api`,
+  `worker`, and their container names), plus private-namespace suffixes
+  such as `.local`, `.internal`, `.lan`, and `.svc`, and any extra
+  hostnames the operator lists in `BLOCKED_HOSTS`;
+- obfuscated numeric host forms (bare integers, hex, non-standard dotted
+  forms) are refused, because they only ever appear in bypass attempts;
+- an IP literal is range-checked immediately, before it can be used.
+
+### After DNS: resolve once, validate every answer, pin
+
+`resolve_and_validate` resolves the hostname once, with a hard deadline
+(`DNS_RESOLVE_TIMEOUT`, 8 seconds by default) so a broken or hostile
+resolver cannot wedge a scan. Every address in the answer set must pass
+the policy, not just the one that will be used: a name that resolves to
+both a public and a private address is refused outright, because which
+answer a later re-resolution returns is not under Insyte's control.
+
+Refused address space covers loopback, RFC1918 private ranges,
+carrier-grade NAT, link-local (including cloud instance metadata),
+multicast, reserved, documentation, and benchmarking ranges, and the
+IPv6 equivalents: unique local, link-local, multicast, documentation,
+discard-only, and the NAT64 well-known prefix `64:ff9b::/96`. IPv6 forms
+that embed an IPv4 address (IPv4-mapped, 6to4, Teredo) are unwrapped and
+the embedded address is checked too, so a private IPv4 address cannot
+be smuggled past an IPv6-only check. A final catch-all refuses anything
+the standard library classifies as private, loopback, link-local,
+multicast, reserved, or unspecified.
+
+The request is then pinned to one validated address, preferring IPv4.
+The URL handed to httpx carries the literal IP, while the real hostname
+travels in the `Host` header and as the TLS SNI value, so virtual
+hosting and certificate verification still work. Pinning is what closes
+the DNS-rebinding window: the name is resolved once, validated, and the
+socket connects to that exact address rather than re-resolving.
+
+Keep-alive is disabled for the same reason. Connection pools are keyed
+by origin, which after pinning is the IP, so a pooled connection could
+be reused for a request whose SNI differs from the one it was
+established with, quietly skipping the certificate check for that
+hostname. A fresh handshake per request removes that class of bug.
+
+### Redirects: revalidated hop by hop
+
+Redirects are followed manually, never by httpx's automatic handling,
+because an automatic follow would resolve and connect to the new
+location without consulting the policy. Each hop's URL goes through the
+full before-DNS and after-DNS validation from scratch, resolved against
+the hostname URL rather than the pinned-IP URL, so a public URL that
+redirects into a private range is stopped at the hop. The chain is
+capped (`HTTP_MAX_REDIRECTS`, 3 by default), redirect loops are refused,
+and the validated chain is recorded on the response.
+
+### Read-only, byte-capped, and credential-safe
+
+- **Read-only by type.** Only GET and HEAD exist on the client's public
+  surface. There is no code path that can POST, PUT, PATCH, or DELETE
+  against a target, so the low-impact collection claim is enforced by
+  the API shape rather than by convention.
+- **Byte ceilings.** Responses are streamed and counted as they arrive,
+  with a hard cap per content type (5 MiB generally, 3 MiB for HTML,
+  4 MiB for JavaScript, 1 MiB for CSS by default). A hostile target
+  cannot exhaust a worker with an endless body, whether or not it sends
+  an honest `Content-Length`. Truncation is flagged on the response
+  instead of hidden. Only textual content types are read as bodies;
+  anything else is fetched for headers and status only.
+- **Bounded concurrency and time.** A semaphore caps concurrent outbound
+  requests (`HTTP_MAX_CONCURRENCY`, 6 by default), and connect, read,
+  and total timeouts bound every request.
+- **No credentials to targets.** Target collection strips
+  `Authorization`, `Cookie`, and API-key headers, and refuses header
+  values containing line breaks. Fetching a third-party intelligence API
+  is a separate entry point, `provider_get`, because provider URLs are
+  built by Insyte from fixed templates and authenticating to them is
+  safe. Keeping the two paths distinct means no edit to a collection
+  module can accidentally gain the ability to send secrets to a target.
+  The SSRF policy applies in full on both paths.
+- **Honest errors.** A policy refusal raises `SSRFBlocked` with a reason
+  that is safe to show a user: it names the policy that fired, never
+  internal topology. Transport failures raise a distinct `HttpError`,
+  so callers can report "refused by policy" differently from "the target
+  did not answer". The full policy is also exposed as a machine-readable
+  summary through the API, so the UI can state exactly what Insyte will
+  and will not connect to.
+
+One escape hatch exists: `ALLOW_PRIVATE_TARGETS` disables the address
+checks so the test suite can point the collector at a loopback fixture
+server. It defaults to false and must stay false in any real deployment.
