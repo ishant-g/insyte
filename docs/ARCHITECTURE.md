@@ -392,3 +392,138 @@ and the validated chain is recorded on the response.
 One escape hatch exists: `ALLOW_PRIVATE_TARGETS` disables the address
 checks so the test suite can point the collector at a loopback fixture
 server. It defaults to false and must stay false in any real deployment.
+
+## Correlation, confidence, and CVE matching
+
+Collection produces claims; correlation decides what Insyte actually
+believes. It runs once per scan, after every module has finished, in
+`backend/app/services/correlation/` and `backend/app/services/cve/`.
+Nothing in this stage writes to the database directly: it produces
+in-memory records that the scan persistence layer turns into rows inside
+one transaction.
+
+### Merging: one asset per identity
+
+Merging happens at two levels. Inside a module, `merge_observations`
+folds that module's provider observations into deduplicated assets, so a
+module's own output is already clean. After the scan,
+`build_graph` does the same across every module: the same subdomain
+found by subdomain intelligence from Certificate Transparency and
+referenced independently by JavaScript intelligence from a `fetch()`
+call becomes one asset with both sources attached, not two assets.
+
+Identity is the pair of asset type and a hash of the normalised value,
+so spelling variants of the same host collapse. Both direct asset
+records and raw observations converge into the same merged shape, so a
+graph consumer never needs to know which path an asset arrived by. Each
+merged asset keeps:
+
+- every source that reported it (provenance), with per-source evidence;
+- first-seen and last-seen timestamps across all observations, and a
+  combined status that prefers a current observation over a historical
+  one;
+- merged attributes, where the highest-confidence observation wins each
+  key, plus source and observation counts;
+- whether it is the target itself and whether it is in scope for the
+  target's registrable domain.
+
+Relationships modules emitted as value-based records are resolved into
+edges between concrete merged assets. Edges whose endpoints did not
+survive merging are dropped, duplicate edges merge their sources and
+keep the highest confidence, and the target-to-subdomain edges are
+derived centrally so every module does not have to remember to emit
+them. The result is the attack-surface graph: domains, subdomains, IPs,
+ASNs, certificates, technologies, URLs, APIs, and JavaScript artifacts
+linked with typed relationships.
+
+### Confidence: how sure is this real?
+
+Confidence answers "how sure is Insyte this is real?", independently of
+severity. A missing security header is high-confidence and low-severity;
+a secret-shaped string in a minified bundle may be high-severity and
+only medium-confidence. Collapsing the two into one number is how recon
+tooling ends up crying wolf or missing real findings, so they are scored
+separately and only combined later, in the exposure score.
+
+Each observation votes with its base confidence, tempered three ways
+before votes combine:
+
+- **Source reliability.** Each provider carries a reliability rating;
+  an unknown source defaults to a middling value. A less reliable source
+  asserting certainty is not treated as certain.
+- **Source-kind ceiling.** The kind of evidence caps how confident one
+  source alone can make Insyte: web-surface evidence up to 98, passive
+  up to 96, external up to 92, historical up to 85, and derived up to 80.
+  A single archive hit is real evidence, but weaker than a live fetch.
+- **Staleness.** Purely historical evidence decays by a few points per
+  year since it was last seen, down to a floor, unless something recent
+  corroborates it.
+
+Votes then combine with diminishing returns: each additional source
+narrows the residual uncertainty rather than adding linearly, so the
+fourth confirming source moves the score far less than the second.
+Corroboration alone tops out at 99; 100 is reserved for something
+observed directly and strongly, such as a live TLS handshake. The final
+0-100 score is what the UI shows per asset, alongside its sources.
+
+Findings are scored separately into the scan's Exposure Score (0-100)
+from severity, confidence, exposure level, asset importance, and
+corroboration, through a saturating curve so one overwhelming category
+cannot force every scan to 100. The Exposure Score is intentionally
+distinct from CVSS, which is reproduced verbatim from its source and
+never recomputed.
+
+### CVE matching: version evidence or it is a lead
+
+The governing rule is that a CVE is never reported against a technology
+merely because the product family was detected. The pipeline in
+`backend/app/services/cve/correlator.py` runs per detected technology:
+
+```text
+detected technology (normalised name, version, version confidence)
+  -> CPE 2.3 vendor:product mapping, when the product is known
+  -> NVD lookup by product configuration, or keyword search as fallback
+  -> match scoring against NVD's affected version ranges
+  -> EPSS batch lookup (exploit probability and percentile)
+  -> CISA KEV catalogue membership (known exploited, dates)
+  -> CVE rows carrying match confidence and a definitive flag
+```
+
+Details that keep the output honest:
+
+- **Known products match by configuration, not free text.** A curated
+  table in `services/cve/cpe.py` maps detected technologies to CPE
+  vendor:product pairs, and NVD is queried by product so results match
+  the vulnerable configurations NVD records. An unmapped technology
+  falls back to keyword search, which is weaker evidence and scored
+  accordingly; Insyte never fabricates a CPE string for a product it
+  does not know.
+- **`definitive` requires confident version evidence.** A match is only
+  definitive when the detected version clears the configurable floor
+  (`CVE_MIN_VERSION_CONFIDENCE`, 70 by default) and falls inside an
+  affected range NVD recorded, or the CVE applies to all versions.
+  Keyword matches and low-confidence versions are still recorded, but
+  labelled "potentially affected: version confidence insufficient for
+  definitive mapping" everywhere they are displayed.
+- **Keyword hits are gated.** When a versioned technology is matched by
+  keyword, hits are kept only if the CVE's own vulnerable configurations
+  name that technology, so a product is not credited with CVEs that
+  merely mention it in a reference URL. Dropped candidates are counted
+  and surfaced in the summary rather than hidden.
+- **The pass is bounded.** At most 25 technologies per scan are checked,
+  prioritised by version confidence, because NVD's unauthenticated rate
+  limit makes an unbounded pass impractical. Truncation is logged and
+  reported in the summary, and the no-version keyword fallback is capped
+  per technology so one unmapped library cannot flood the CVE list.
+- **Context is layered, not merged.** Each row keeps the CVSS score,
+  severity, and vector from NVD, the EPSS probability and percentile,
+  KEV membership with its added and due dates, the affected range, and
+  the version evidence behind the match (detected version, its
+  confidence and source, and how the match was made), so a reader can
+  judge a row without trusting the flag alone.
+
+CVE correlation can be switched off with `CVE_LOOKUP_ENABLED`. When it
+runs, definitive and potential matches, known-exploited count, and the
+highest CVSS score are summarised on the scan, with technologies whose
+CVEs came only from the weak keyword fallback named explicitly as leads,
+not findings.
