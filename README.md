@@ -1181,6 +1181,31 @@ insyte/
 
 ---
 
+## Roadmap
+
+Insyte already covers passive intelligence collection, opt-in web surface
+collection, correlation, scheduled scans with diffing, and PDF, Markdown, and
+JSON report export. The near-term work below builds on that base; items are
+listed in rough priority order and are not tied to release dates.
+
+### Near term
+
+- [ ] **More providers.** Add further passive data sources behind the existing
+  provider adapter pattern, so new intelligence arrives with the same
+  provenance, confidence scoring, and per-module skip/fail reporting as the
+  current 32 providers. Every new provider stays optional: a scan must keep
+  working with zero API keys.
+- [ ] **Scheduled report delivery.** Scheduled scans already run on a
+  recurrence and diff against the previous completed scan. The next step is
+  delivering the resulting report (and a summary of what changed) to the
+  account owner automatically, instead of only storing it for download.
+- [ ] **Additional export formats.** PDF, Markdown, and JSON cover reading,
+  sharing, and machine processing. Further formats for findings and assets
+  would make it easier to feed Insyte results into ticketing, spreadsheet,
+  and other security tooling without re-typing them.
+
+---
+
 ## Contributing
 
 Contributions are welcome. Please:
