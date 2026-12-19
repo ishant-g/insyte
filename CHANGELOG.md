@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README privacy policy describing what Insyte stores, what leaves the
   deployment, and how provider requests are handled.
 - README credits and a disclaimer and acceptable use section (14 Dec 2026).
+- README roadmap covering near-term next steps (more providers, scheduled
+  report delivery, and additional export formats) and longer-term ideas,
+  clearly marked as ideas rather than promises.
+- README FAQ covering why scans end `partial`, whether provider API keys
+  are required, what can be scanned, report availability, authorised use,
+  closing registration with `ALLOW_REGISTRATION=false`, and the effects of
+  rotating `SECRET_KEY`.
 
 ## 1.0.0 - 2026-10-27
 
