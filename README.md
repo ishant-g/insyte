@@ -1204,6 +1204,32 @@ listed in rough priority order and are not tied to release dates.
   would make it easier to feed Insyte results into ticketing, spreadsheet,
   and other security tooling without re-typing them.
 
+### Longer-term ideas
+
+The following are ideas being considered, **not promises**. They may change,
+be reordered, or be dropped entirely, and none of them changes Insyte's
+product boundary: intelligence collection and correlation, never
+exploitation, brute force, fuzzing, or credential validation.
+
+- **Team workspaces and roles.** Today scans, schedules, projects, and
+  credentials are scoped to a single account. Shared workspaces with
+  read-only and operator roles would suit small security teams running one
+  instance together.
+- **Change notifications.** Webhook or chat notifications when a scheduled
+  scan's diff shows new findings, so exposure changes surface without
+  someone remembering to open the dashboard.
+- **Trend views.** Exposure score and finding counts charted across a
+  target's scan history, building on the existing scan-to-scan diffing.
+- **Deployment options.** Kubernetes manifests and a password reset email
+  flow are both noted under [Known limitations](#known-limitations);
+  addressing them would make larger self-hosted deployments easier to run.
+- **A documented provider plugin interface.** Letting contributors add a
+  passive provider without touching the scan engine, with the same SSRF
+  guardrails and provenance requirements as the built-in providers.
+
+If one of these matters to you, open a feature request using the issue
+templates so it can be weighed against the rest.
+
 ---
 
 ## Contributing
