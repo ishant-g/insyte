@@ -1230,6 +1230,44 @@ exploitation, brute force, fuzzing, or credential validation.
 If one of these matters to you, open a feature request using the issue
 templates so it can be weighed against the rest.
 
+## FAQ
+
+### Why did my scan end as `partial` instead of `completed`?
+
+A `partial` scan is normal, not a failure of the whole run. It means at
+least one module was skipped or failed while the rest finished, most often
+because an optional provider key is not configured or a provider was
+unreachable or rate-limited. Open the scan and read the module status list:
+it states exactly which module was skipped or failed and why. Results and
+report export (PDF, Markdown, JSON) are still available for `partial` scans.
+
+### Do I need API keys to use Insyte?
+
+No. All 32 external providers are optional and the core platform works with
+zero API keys. A provider without a key simply reports itself unavailable
+and the scan continues without it, which is one reason a scan may end
+`partial`. Adding keys unlocks the providers that need them and generally
+deepens coverage; see the [provider setup guide](docs/PROVIDERS.md) for
+where to get each key and what it adds. Keys can be set deployment-wide in
+`.env` or per account under **Settings → Credentials**, where they are
+encrypted at rest and take precedence for that account's scans.
+
+### What can I scan?
+
+A domain, an IPv4 address, or an IPv6 address. Choose **Passive
+Intelligence** for collection from public data sources, or **Web Surface
+Collection** to also fetch already-linked, already-known URLs with
+read-only GET requests. Only scan targets you own or have explicit,
+documented permission to assess.
+
+### Why are there no reports for my scan?
+
+Reports are available only for scans in a `completed` or `partial` state.
+A scan that is still `queued` or running has no report yet, and neither
+does one that ended `failed` or `cancelled`. If a report download returns
+404 after a restart, the `insyte_reports` volume may have been removed;
+regenerate the report from the scan.
+
 ---
 
 ## Contributing
