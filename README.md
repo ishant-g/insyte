@@ -1268,6 +1268,36 @@ does one that ended `failed` or `cancelled`. If a report download returns
 404 after a restart, the `insyte_reports` volume may have been removed;
 regenerate the report from the scan.
 
+### Is it safe to scan a target I do not own?
+
+Only scan targets you own or have explicit, documented permission to
+assess. Insyte is passive by design: it never exploits, brute-forces,
+fuzzes, port scans, authenticates to a target, or validates discovered
+credentials, and Web Surface Collection sends only read-only GET requests
+to already-public, already-linked URLs. That reduces impact, but it is
+not a legal guarantee: automated requests can still be logged,
+rate-limited, or blocked, some targets prohibit automated access
+entirely, and the providers a scan queries have their own terms. Checking
+that your use is permitted is your responsibility; see
+[Disclaimer and acceptable use](#disclaimer-and-acceptable-use).
+
+### How do I close registration on my instance?
+
+Create your first account, then set `ALLOW_REGISTRATION=false` in `.env`
+and restart the API. New sign-ups are disabled from that point, while
+existing accounts keep working. To reopen registration, set it back to
+`true` and restart again. There is no password reset email flow, so keep
+account credentials somewhere safe.
+
+### What happens if I rotate `SECRET_KEY`?
+
+Rotating `SECRET_KEY` invalidates all existing sessions, so everyone must
+sign in again, and it makes previously stored per-account provider keys
+undecryptable by design, so those keys must be re-entered under
+**Settings → Credentials**. Set a strong, unique `SECRET_KEY` before
+exposing an instance to any network; the application refuses to boot in
+`ENVIRONMENT=production` with the default development secret.
+
 ---
 
 ## Contributing
